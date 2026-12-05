@@ -214,7 +214,11 @@ The changed manifests and lockfiles are included in the release commit.
 Versions on the `rc` branch are prereleases (for example, `1.2.4-rc.1`); `main` produces stable releases. The policy generates a changelog, a release commit, a Git tag (default format `v<version>`), and a GitHub Release. It does not publish to a language package registry.
 A local semantic-release configuration overrides this default behavior.
 
-### Docker image publication\n\nThe [Docker workflow](.github/workflows/docker.yml) builds for `linux/amd64` and `linux/arm64`, publishes to GHCR, and signs the resulting image digest with Cosign. Pull requests receive PR-related tags; version tags must match `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-rc.N`. Only stable version tags receive `latest` and major/minor aliases; prereleases do not. Publishing the Docker image is independent of publishing packages from consuming projects.\n\n## Troubleshooting
+### Docker image publication
+
+The [Docker workflow](.github/workflows/docker.yml) builds for `linux/amd64` and `linux/arm64`, publishes to GHCR, and signs the resulting image digest with Cosign. Pull requests receive PR-related tags; version tags must match `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-rc.N`. Only stable version tags receive `latest` and major/minor aliases; prereleases do not. Publishing the Docker image is independent of publishing packages from consuming projects.
+
+## Troubleshooting
 
 - Missing credentials: Verify that the caller supplies `GITHUB_TOKEN` (the maintained workflow sources it from `SEMANTIC_RELEASE_TOKEN`) with adequate repository permissions.
 - Detached HEAD or shallow clone: Use `fetch-depth: 0` to make the history and release tags available.
@@ -243,4 +247,4 @@ Other projects can override the default through their own local
 configuration. The bundled policy retains the shared release rules,
 plugins and dynamic Git committer sign-off.
 
-<!-- refactor: deps 3 -->
+<!-- refactor: deps 4 -->
