@@ -1,3 +1,9 @@
+## [5.2.2](https://github.com/disafronov/semantic-release/compare/v5.2.1...v5.2.2) (2026-12-05)
+
+### Code Refactoring
+
+* deps ([037244d](https://github.com/disafronov/semantic-release/commit/037244d73aa232e54b51f92767efb39a1f0150ad))
+
 ## [5.2.1](https://github.com/disafronov/semantic-release/compare/v5.2.0...v5.2.1) (2026-11-20)
 
 ### Bug Fixes
