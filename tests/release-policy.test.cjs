@@ -69,7 +69,7 @@ test('bundled configuration derives sign-off from the actual Git committer', () 
     for (const [who, email] of [['First Committer', 'first@example.invalid'], ['Other Committer', 'other@example.invalid']]) {
       const config = load(name, { GIT_COMMITTER_NAME: who, GIT_COMMITTER_EMAIL: email });
       const message = config.plugins.find(([plugin]) => plugin === '@semantic-release/git')[1].message;
-      assert.equal(message, `chore(release): \${nextRelease.version}\n\n\${nextRelease.notes}\n\nSigned-off-by: ${who} <${email}>`);
+      assert.equal(message, `chore(\${branch === 'rc' ? 'prerelease' : 'release'}): \${nextRelease.version}\n\n\${nextRelease.notes}\n\nSigned-off-by: ${who} <${email}>`);
     }
   }
 });
