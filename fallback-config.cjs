@@ -63,7 +63,7 @@ module.exports = {
     ...versionPlugins,
     ["@semantic-release/git", {
       assets,
-      message: "chore(release): ${nextRelease.version}\n\n${nextRelease.notes}\n\nSigned-off-by: " + committer
+      message: "chore(${branch === 'rc' ? 'prerelease' : 'release'}): ${nextRelease.version}\n\n${nextRelease.notes}\n\nSigned-off-by: " + committer
     }],
     ["@semantic-release/github", {}]
   ]
