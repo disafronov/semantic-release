@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 // Only opt in when both the manifest and its lockfile are present.
 const hasUv = fs.existsSync("pyproject.toml") && fs.existsSync("uv.lock");
 const hasNpm = fs.existsSync("package.json") && fs.existsSync("package-lock.json");
-const assets = ["CHANGELOG.md"];
+const assets = [];
 const versionPlugins = [];
 if (hasUv) {
   versionPlugins.push(["@semantic-release/exec", {
@@ -17,9 +17,9 @@ if (hasNpm) {
   assets.push("package.json", "package-lock.json");
 }
 
-const committer = execFileSync("git", ["var", "GIT_COMMITTER_IDENT"], {
+const committer = assets.length ? execFileSync("git", ["var", "GIT_COMMITTER_IDENT"], {
   encoding: "utf8"
-}).trim().replace(/>.*$/, ">");
+}).trim().replace(/>.*$/, ">") : null;
 
 module.exports = {
   branches: ["main", { name: "rc", prerelease: "rc" }],
@@ -59,12 +59,11 @@ module.exports = {
         ]
       }
     }],
-    ["@semantic-release/changelog", {}],
     ...versionPlugins,
-    ["@semantic-release/git", {
+    ...(assets.length ? [["@semantic-release/git", {
       assets,
       message: "chore(${branch === 'rc' ? 'prerelease' : 'release'}): ${nextRelease.version}\n\n${nextRelease.notes}\n\nSigned-off-by: " + committer
-    }],
+    }]] : []),
     ["@semantic-release/github", {}]
   ]
 };

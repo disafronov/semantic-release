@@ -119,7 +119,7 @@ test('PR validation actually checks Python/uv plugins and analyzes a patch commi
   assert.match(result.output, /Validation passed/);
   assert.match(result.diff, /pyproject\.toml/);
   assert.match(result.diff, /1\.2\.4/);
-  assert.match(result.diff, /CHANGELOG\.md/);
+  assert.doesNotMatch(result.diff, /CHANGELOG\.md/);
   assert.equal(result.head, result.baseline); // Validation runs in an isolated checkout.
   assert.match(result.tags, /v1\.2\.4/);
   assert.doesNotMatch(result.output, /configured to only publish from|triggered by a pull request/);
@@ -154,7 +154,8 @@ test('PR validation uses upstream prerelease computation on rc with actual tag h
   assert.match(result.output, /Created tags: v1\.3\.0-rc\.1/);
   assert.match(result.output, /Validation passed/);
   assert.match(result.tags, /v1\.3\.0-rc\.1/);
-  assert.match(result.diff, /CHANGELOG\.md/);
+  assert.match(result.diff, /No local changes were produced/);
+  assert.doesNotMatch(result.output, /Active plugins:.*@semantic-release\/git(?:,|$)/m);
 });
 
 test('PR validation fails rather than inventing a release for malformed tags', (t) => {
@@ -325,4 +326,12 @@ test('validation captures partial prepare changes even when prepare fails', (t) 
   assert.match(result.diff, /partial-prepared\.txt/);
   assert.match(result.diff, /partial changes/);
   assert.equal(result.head, result.baseline);
+});
+
+test('stable release without version manifests creates a tag without file changes', (t) => {
+  const f = fixture(t, { 'CHANGELOG.md': 'Existing history\n' });
+  const result = f.run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.tags, /v1\.2\.4/);
+  assert.match(result.diff, /No local changes were produced/);
 });

@@ -19,8 +19,8 @@ workflows for validating pull requests, creating releases, and publishing the
 Docker image. The image itself does **not** publish packages to npm or PyPI.
 
 - **Release policy:** analyzes conventional commits, updates supported project
-  version files, writes `CHANGELOG.md` and a signed-off release commit, creates
-  a version tag, and publishes a GitHub Release.
+  version files when present, creates a signed-off release commit only for
+  version updates, creates a version tag, and publishes a GitHub Release.
 - **Semantic workflow:** validates release configuration, version calculation,
   and local preparation on pull requests to `main` or `rc`, and runs a release
   on pushes to those branches.
@@ -194,9 +194,10 @@ avoids that precedence problem.
 | `fix`, `perf`, `revert`, `refactor` | Patch |
 | `docs`, `style`, `test`, `build`, `ci`, `chore` | None |
 
-The changelog includes sections for features, bug fixes, performance,
+The release notes include sections for features, bug fixes, performance,
 reverts, and refactors. Non-releasing types are hidden in generated notes.
-The release commit has the form `chore(release): <version>` and includes a
+When needed, the release commit has the form `chore(release): <version>` or
+`chore(prerelease): <version>` and includes a
 DCO `Signed-off-by` trailer based on the configured Git committer.
 
 ### Automatic package versioning
@@ -208,10 +209,10 @@ updates package versions automatically based on files at the project root:
 - `package.json` and `package-lock.json`: `@semantic-release/npm` updates
   both files with `npmPublish: false` (no registry publication).
 - Both pairs: both version updates run.
-- Neither pair: only the changelog and GitHub release are generated.
+- Neither pair: only a Git tag and GitHub Release are generated, without a release commit.
 
 The changed manifests and lockfiles are included in the release commit.
-Versions on the `rc` branch are prereleases (for example, `1.2.4-rc.1`); `main` produces stable releases. The policy generates a changelog, a release commit, a Git tag (default format `v<version>`), and a GitHub Release. It does not publish to a language package registry.
+Versions on the `rc` branch are prereleases (for example, `1.2.4-rc.1`); `main` produces stable releases. The policy generates a Git tag (default format `v<version>`) and a GitHub Release. It does not generate or update `CHANGELOG.md`. The changelog plugin is no longer bundled; custom configurations requiring it must provide it separately. It does not publish to a language package registry.
 A local semantic-release configuration overrides this default behavior.
 
 ### Docker image publication
