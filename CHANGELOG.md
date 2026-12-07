@@ -1,3 +1,9 @@
+## [5.3.0](https://github.com/disafronov/semantic-release/compare/v5.2.3...v5.3.0) (2026-12-07)
+
+### Features
+
+* distinguish release and prerelease commits ([7165289](https://github.com/disafronov/semantic-release/commit/716528946c055650e856170f7b56585f52d93255))
+
 ## [5.2.3](https://github.com/disafronov/semantic-release/compare/v5.2.2...v5.2.3) (2026-12-06)
 
 ### Code Refactoring
