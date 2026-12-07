@@ -148,8 +148,13 @@ test('forwards NODE_PATH and propagates semantic-release exit status', (t) => {
   assert.equal(result.invocation.nodePath, '/custom modules:/another');
 });
 
-test('failure resolving the fallback Git identity stops the runner', (t) => {
+test('fallback without version manifests does not require a Git committer identity', (t) => {
   const f = fixture(t);
+  assertInvocation(f.run([], { GIT_STATUS: '17' }), [], true);
+});
+
+test('failure resolving the fallback Git identity stops the runner when version files require a commit', (t) => {
+  const f = fixture(t, { 'package.json': '{"name":"fixture","version":"1.0.0"}', 'package-lock.json': '{}' });
   const result = f.run([], { GIT_STATUS: '17' });
   assert.notEqual(result.status, 0);
   assert.equal(result.invocation, undefined);

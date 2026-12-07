@@ -83,7 +83,7 @@ test('actual semantic-release loader resolves the bundled default and every plug
     { buildPlugins: true }
   );
   assert.deepEqual(options.branches, ['main', { name: 'rc', prerelease: 'rc' }]);
-  assert.equal(options.plugins.length, 6);
+  assert.equal(options.plugins.length, 5);
   assert.equal(typeof plugins.prepare, 'function');
 });
 
@@ -143,6 +143,7 @@ test('default enables versioning only for complete manifest and lockfile pairs',
   };
   for (const [files, python, npm] of [
     [[], false, false],
+    [['CHANGELOG.md'], false, false],
     [['pyproject.toml'], false, false],
     [['package.json'], false, false],
     [['pyproject.toml', 'uv.lock'], true, false],
@@ -153,8 +154,10 @@ test('default enables versioning only for complete manifest and lockfile pairs',
     const names = config.plugins.map(([name]) => name);
     assert.equal(names.includes('@semantic-release/exec'), python);
     assert.equal(names.includes('@semantic-release/npm'), npm);
-    const assets = config.plugins.find(([name]) => name === '@semantic-release/git')[1].assets;
-    assert.deepEqual(assets, ['CHANGELOG.md',
+    assert.equal(names.includes('@semantic-release/changelog'), false);
+    assert.equal(names.includes('@semantic-release/git'), python || npm);
+    const assets = config.plugins.find(([name]) => name === '@semantic-release/git')?.[1].assets ?? [];
+    assert.deepEqual(assets, [
       ...(python ? ['pyproject.toml', 'uv.lock'] : []),
       ...(npm ? ['package.json', 'package-lock.json'] : [])
     ]);
@@ -274,14 +277,13 @@ for (const { kind, files, expected, excluded } of [
     for (const plugin of [
       '@semantic-release/commit-analyzer',
       '@semantic-release/release-notes-generator',
-      '@semantic-release/changelog',
       '@semantic-release/git',
       '@semantic-release/github',
       ...expected,
     ]) {
       assert.ok(output.includes('from "' + plugin + '"'), output);
     }
-    for (const plugin of excluded) {
+    for (const plugin of [...excluded, '@semantic-release/changelog']) {
       assert.ok(!output.includes('from "' + plugin + '"'), output);
     }
     assert.ok(output.includes('configured to only publish from'), output);
