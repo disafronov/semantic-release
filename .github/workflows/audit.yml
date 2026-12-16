@@ -34,9 +34,12 @@ jobs:
       # Pull request gate: transitive moderate findings
       # would otherwise keep every pull request red;
       # only high and critical block.
+      # @semantic-release/npm vendors the npm CLI, whose bundled dependencies
+      # cannot be overridden and are fixed only by npm releases; the gate
+      # reports those vendor findings without blocking on them.
       - name: Audit dependencies
         if: github.event_name != 'schedule'
-        run: npm audit --audit-level=high
+        run: node .github/scripts/audit-gate.mjs --audit-level=high
 
       # Scheduled drift: a red nightly run is a signal to bump the SDK.
       - name: Audit dependencies for drift
