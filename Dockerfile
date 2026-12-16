@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
-FROM node:26.14.0-slim
+FROM node:26.15.0-slim
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
