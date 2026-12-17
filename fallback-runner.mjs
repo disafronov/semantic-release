@@ -133,6 +133,16 @@ function currentBranch(cwd) {
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
+// Maintenance releases are allowed only on non-prerelease branches. The
+// branch policy is owned by the bundled configuration, so read it from there
+// instead of duplicating branch names in the wrapper.
+function maintenanceBranches() {
+  return (require('./fallback-config.cjs').branches ?? [])
+    .map((entry) => (typeof entry === 'string' ? { name: entry } : entry))
+    .filter((branch) => branch?.name && !branch.prerelease)
+    .map((branch) => branch.name);
+}
+
 function runUpstreamCli(args, cwd, env) {
   const result = spawnSync('semantic-release', args, { cwd, env, stdio: 'inherit' });
   if (result.error) throw result.error;
@@ -240,18 +250,21 @@ try {
   const { validate, maintenance, baseBranch, diffOutput, forwarded } = ownArguments(process.argv.slice(2));
   const cwd = process.cwd();
   if (maintenance) {
-    const branch = validate ? baseBranch : currentBranch(cwd);
-    if (branch !== 'main') {
-      throw new Error('--maintenance is supported only on the main branch' +
-        (branch ? ' (not "' + branch + '")' : ''));
-    }
     const detected = detectReleaseConfig(cwd);
     if (detected.kind === 'project') {
       throw new Error('--maintenance requires the bundled default release policy; local configuration "' +
         detected.path + '" is not supported');
     }
-    // The bundled policy reads this variable; the upstream CLI never sees the switch.
+    // Set the switch before loading the policy: Node caches the module, and
+    // the release path later serializes this same instance.
     process.env.SEMANTIC_RELEASE_MAINTENANCE = 'true';
+    const branches = maintenanceBranches();
+    const branch = validate ? baseBranch : currentBranch(cwd);
+    if (!branches.includes(branch)) {
+      throw new Error('--maintenance is supported only on release branches (' +
+        (branches.join(', ') || 'none configured') + ')' +
+        (branch ? ', not "' + branch + '"' : ''));
+    }
   }
   if (validate) await validation(cwd, baseBranch, diffOutput);
   else await release(forwarded, cwd);
