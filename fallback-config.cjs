@@ -50,12 +50,12 @@ module.exports = {
           { type: "perf", section: "Performance Improvements" },
           { type: "revert", section: "Reverts" },
           { type: "refactor", section: "Code Refactoring" },
-          { type: "docs", section: "Documentation", hidden: true, effect: "hidden" },
-          { type: "style", section: "Styles", hidden: true, effect: "hidden" },
-          { type: "test", section: "Tests", hidden: true, effect: "hidden" },
-          { type: "build", section: "Build System", hidden: true, effect: "hidden" },
-          { type: "ci", section: "Continuous Integration", hidden: true, effect: "hidden" },
-          { type: "chore", section: "Miscellaneous Chores", hidden: true, effect: "hidden" }
+          { type: "docs", section: "Documentation", effect: "hidden" },
+          { type: "style", section: "Styles", effect: "hidden" },
+          { type: "test", section: "Tests", effect: "hidden" },
+          { type: "build", section: "Build System", effect: "hidden" },
+          { type: "ci", section: "Continuous Integration", effect: "hidden" },
+          { type: "chore", section: "Miscellaneous Chores", effect: "hidden" }
         ]
       }
     }],
