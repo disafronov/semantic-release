@@ -83,6 +83,9 @@ function ownArguments(argv) {
   const beforeSeparator = separator < 0 ? argv : argv.slice(0, separator);
   const validate = beforeSeparator.includes('--validate');
   const maintenance = beforeSeparator.includes('--maintenance');
+  if (validate && maintenance) {
+    throw new Error('--validate and --maintenance are independent modes and cannot be combined');
+  }
   if (!validate) {
     const separatorIndex = separator < 0 ? argv.length : separator;
     const forwarded = argv.filter((arg, index) =>
@@ -173,7 +176,7 @@ async function release(args, cwd, maintenance) {
   }
 }
 
-async function validation(source, baseBranch, diffOutput, maintenance) {
+async function validation(source, baseBranch, diffOutput) {
   const target = diffOutput ?? process.env.SEMANTIC_RELEASE_DIFF_OUTPUT;
   const diffFile = target ? resolve(source, target) : null;
   if (diffFile) {
@@ -212,8 +215,7 @@ async function validation(source, baseBranch, diffOutput, maintenance) {
 
     const beforeTags = new Set(git(checkout, 'tag', '--list').split('\n').filter(Boolean));
     const result = spawnSync(process.execPath,
-      [fileURLToPath(new URL('./validation-worker.mjs', import.meta.url)), remote,
-        ...(maintenance ? ['--maintenance'] : [])],
+      [fileURLToPath(new URL('./validation-worker.mjs', import.meta.url)), remote],
       { cwd: checkout, env, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) {
@@ -259,14 +261,14 @@ try {
         detected.path + '" is not supported');
     }
     const branches = maintenanceBranches();
-    const branch = validate ? baseBranch : currentBranch(cwd);
+    const branch = currentBranch(cwd);
     if (!branches.includes(branch)) {
       throw new Error('--maintenance is supported only on release branches (' +
         (branches.join(', ') || 'none configured') + ')' +
         (branch ? ', not "' + branch + '"' : ''));
     }
   }
-  if (validate) await validation(cwd, baseBranch, diffOutput, maintenance);
+  if (validate) await validation(cwd, baseBranch, diffOutput);
   else await release(forwarded, cwd, maintenance);
 } catch (error) {
   console.error(error);

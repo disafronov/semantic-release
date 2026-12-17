@@ -168,7 +168,8 @@ The runner handles `--validate`, `--base-branch`, and `--diff-output`
 for validation, and rejects unrelated CLI overrides in that mode.
 It also consumes the `--maintenance` switch (see
 [Maintenance releases](#maintenance-releases)); that switch is never forwarded
-to semantic-release. In normal release mode, all remaining arguments are
+to semantic-release. Validation and maintenance are independent modes and
+cannot be combined. In normal release mode, all remaining arguments are
 forwarded verbatim to semantic-release, including arguments after `--`.
 The container starts Node directly; there is no shell entrypoint.
 
@@ -247,8 +248,9 @@ docker run --rm \
 Run it from a fresh `main` checkout in the same concurrency group as the
 normal `main` release (this repository's workflow uses
 `semantic-release-${{ github.ref_name }}`), so maintenance and push-triggered
-releases never overlap. The mode can also be exercised during PR validation
-with `--validate --maintenance --base-branch main`.
+releases never overlap. `--maintenance` is a release-mode switch: combining it
+with `--validate` is rejected, and PR validation keeps checking the ordinary
+potential release of a pull request.
 
 ### Automatic package versioning
 

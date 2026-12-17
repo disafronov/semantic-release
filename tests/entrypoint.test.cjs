@@ -239,12 +239,20 @@ test('maintenance rejects local release configuration instead of overriding it',
   assert.equal(result.invocation, undefined);
 });
 
-test('maintenance validation rejects the rc base branch before running validation', (t) => {
+test('maintenance and validation are independent modes that cannot be combined', (t) => {
   const f = fixture(t);
-  const result = f.run(['--validate', '--maintenance', '--base-branch', 'rc']);
+  const result = f.run(['--validate', '--maintenance', '--base-branch', 'main']);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /--maintenance is supported only on release branches/);
+  assert.match(result.stderr, /--validate and --maintenance are independent modes and cannot be combined/);
   assert.equal(result.invocation, undefined);
+});
+
+test('the -- separator keeps --maintenance out of the wrapper mode check', (t) => {
+  const f = fixture(t);
+  const result = f.run(['--validate', '--base-branch', 'main', '--', '--maintenance']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Validation accepts only/);
+  assert.doesNotMatch(result.stderr, /cannot be combined/);
 });
 
 test('validation rejects incomplete local arguments before release invocation', (t) => {
