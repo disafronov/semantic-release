@@ -183,7 +183,7 @@ test('maintenance validation rejects the rc branch', (t) => {
   const f = fixture(t, {}, 'build(deps): bump runtime dependency', 'rc');
   const result = f.run('rc', ['--maintenance']);
   assert.notEqual(result.status, 0, result.output);
-  assert.match(result.output, /--maintenance is supported only on the main branch/);
+  assert.match(result.output, /--maintenance is supported only on release branches/);
   assert.doesNotMatch(result.output, /Validation passed/);
 });
 

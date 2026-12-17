@@ -217,8 +217,10 @@ breaking change is still major and a feature still minor. Only unreleased
 commits are analyzed, so a run with nothing eligible is a successful no-op,
 and a repeated run after publishing does not release again.
 
-Maintenance mode is restricted to `main`: the wrapper rejects it on `rc` or
-any other branch. It also requires the bundled default policy; when a local
+Maintenance mode is restricted to release branches: the wrapper derives the
+allowed branches from the bundled policy (only `main` for the default policy,
+which has `rc` as a prerelease branch) and rejects it on `rc` or any other
+branch. It also requires the bundled default policy; when a local
 release configuration is present, the wrapper rejects the combination instead
 of silently overriding the project configuration. The generated notes add a
 `Dependency Updates` section for production dependency commits, while

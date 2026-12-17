@@ -196,7 +196,7 @@ test('maintenance rejects non-main branches before invoking semantic-release', (
   const f = fixture(t);
   const result = f.run(['--maintenance'], { GITHUB_REF: 'refs/heads/rc' });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /--maintenance is supported only on the main branch/);
+  assert.match(result.stderr, /--maintenance is supported only on release branches/);
   assert.equal(result.invocation, undefined);
 });
 
@@ -212,7 +212,7 @@ test('maintenance validation rejects the rc base branch before running validatio
   const f = fixture(t);
   const result = f.run(['--validate', '--maintenance', '--base-branch', 'rc']);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /--maintenance is supported only on the main branch/);
+  assert.match(result.stderr, /--maintenance is supported only on release branches/);
   assert.equal(result.invocation, undefined);
 });
 
