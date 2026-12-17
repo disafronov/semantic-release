@@ -23,10 +23,9 @@ Docker image. The image itself does **not** publish packages to npm or PyPI.
   version updates, creates a version tag, and publishes a GitHub Release.
 - **Semantic workflow:** validates release configuration, version calculation,
   and local preparation on pull requests to `main` or `rc`, and runs a release
-  on pushes to those branches.
+  on pushes to those branches, with scheduled and manual maintenance runs on `main`.
 - **Docker workflow (this repository):** builds and publishes a multi-platform
-  image to GHCR on pull requests and version tags, then signs its digest with
-  Cosign. This is separate from package publication in consumer repositories.
+  image to GHCR on pull requests and version tags, using native runners and upstream signed attestation manifests. This is separate from package publication in consumer repositories.
 
 ## Usage
 
@@ -44,6 +43,9 @@ on:
     branches: [main, rc]
   push:
     branches: [main, rc]
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
 
 jobs:
   validate:
@@ -59,17 +61,19 @@ jobs:
         run: |
           docker run --rm \
             --user 1001 \
-            --network none \
             --read-only \
-            --tmpfs /tmp:rw,nosuid,size=64m,mode=1777 \
+            --tmpfs /tmp:exec \
             -v "${{ github.workspace }}:/workspace" \
             -e SEMANTIC_RELEASE_DIFF_OUTPUT=/workspace/validation-artifacts/release.diff \
             -w /workspace \
-            ghcr.io/disafronov/semantic-release:${{ vars.SEMANTIC_RELEASE_TAG || 'latest' }} \
+            ${{ vars.SEMANTIC_RELEASE_IMAGE || 'ghcr.io/disafronov/semantic-release' }}:${{ vars.SEMANTIC_RELEASE_TAG || 'latest' }} \
             --validate --base-branch "${{ github.base_ref }}"
 
   release:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.ref_name == 'main' && github.event_name != 'pull_request')
+    concurrency:
+      group: semantic-release-${{ github.ref_name }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,12 +96,13 @@ jobs:
           docker run --rm \
             --user 1001 \
             --read-only \
-            --tmpfs /tmp:rw,nosuid,size=128m,mode=1777 \
+            --tmpfs /tmp:exec \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
             -e GITHUB_TOKEN \
             -e CI=true \
-            ghcr.io/disafronov/semantic-release:${{ vars.SEMANTIC_RELEASE_TAG || 'latest' }}
+            ${{ vars.SEMANTIC_RELEASE_IMAGE || 'ghcr.io/disafronov/semantic-release' }}:${{ vars.SEMANTIC_RELEASE_TAG || 'latest' }} \
+            ${{ github.event_name != 'push' && '--maintenance' || '' }}
 ```
 
 The release job needs a repository secret named `SEMANTIC_RELEASE_TOKEN` with
@@ -107,7 +112,8 @@ the container does not obtain credentials from GitHub Actions automatically.
 The PR validation job deliberately receives no release token.
 The token must also satisfy any applicable branch protection or ruleset
 requirements. The example uses `latest` by default; set the
-`SEMANTIC_RELEASE_TAG` repository variable to pin a specific image version.
+`SEMANTIC_RELEASE_TAG` repository variable to pin a specific image version, or
+`SEMANTIC_RELEASE_IMAGE` to select a different image repository.
 
 A full Git history (`fetch-depth: 0`) is required to discover prior tags and
 to compare PR commits against `origin/main` or `origin/rc`.
@@ -126,10 +132,11 @@ save the diff as a workflow artifact.
 Validation deliberately skips `verifyConditions`, `publish`, `addChannel`,
 `success`, and `fail`: external publishing and credential checks are not
 part of the validation contract, and intentionally not publishing is not a
-failure. The container runs with `--network none` and without release tokens.
+failure. The maintained workflow does not pass release tokens or disable container networking.
+The local Git remote and skipped publishing stages are not a network sandbox.
 A custom plugin's `prepare` can still execute arbitrary local code, so the
 workspace mount's write permissions are a separate isolation concern.
-Only the push-triggered release job performs actual remote publishing and
+Only the release job (push, scheduled or manual) performs actual remote publishing and
 verifies GitHub publishing permissions.
 
 ## Environment variables
@@ -229,8 +236,8 @@ of silently overriding the project configuration. The generated notes add a
 `Dependency Updates` section for production dependency commits, while
 development-only updates stay hidden.
 
-Intended invocation for consuming templates (this repository configures no
-schedule itself):
+The maintained workflow runs maintenance every Monday at 03:23 UTC and on
+manual dispatch from `main`. Equivalent container invocation:
 
 ```bash
 docker run --rm \
@@ -269,7 +276,27 @@ A local semantic-release configuration overrides this default behavior.
 
 ### Docker image publication
 
-The [Docker workflow](.github/workflows/docker.yml) builds for `linux/amd64` and `linux/arm64`, publishes to GHCR, and signs the resulting image digest with Cosign. Pull requests receive PR-related tags; version tags must match `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-rc.N`. Only stable version tags receive `latest` and major/minor aliases; prereleases do not. Publishing the Docker image is independent of publishing packages from consuming projects.
+The [Docker workflow](.github/workflows/docker.yml) uses `docker/github-builder`
+with native `linux/amd64` and `linux/arm64` runners, GitHub Actions build cache,
+and upstream signed attestation manifests. Images are published to GHCR.
+
+Pull request tags:
+
+- `pr-N-SHA7`: seven-character PR head SHA.
+- `pr-N-RUN.ATTEMPT`: workflow run number and attempt, ordered numerically.
+- `pr-N`: floating alias for the greatest published run/attempt pair for that PR.
+
+The full PR head SHA is recorded in `image.pr.head.sha`, independently of the
+upstream OCI revision label. Version tags must match `vMAJOR.MINOR.PATCH` or
+`vMAJOR.MINOR.PATCH-rc.N`; the image version tag omits the leading `v`.
+
+A separate reconciliation job selects the greatest published stable version
+for each affected major/minor alias and `latest`. Major zero and `0.0` aliases
+are omitted; prereleases receive no floating aliases. Each alias is reconciled
+under its own concurrency group, copying by digest and verifying the result.
+Rerunning an older build does not roll an alias back while newer version tags
+remain in the registry. Publishing the Docker image is independent of package
+publication in consuming projects.
 
 ## Troubleshooting
 
@@ -294,7 +321,8 @@ default through the entrypoint's `fallback-runner.mjs`.
 This image repository uses the same default policy instead of maintaining
 a separate root `.releaserc.cjs`. Its tests run against temporary fixture
 repositories. The semantic workflow runs automatically on pushes to `main` and `rc`:
-`main` publishes stable releases and `rc` publishes prereleases.
+`main` publishes stable releases and `rc` publishes prereleases. Scheduled and
+manual maintenance runs on `main` also release eligible dependency updates.
 
 Other projects can override the default through their own local
 configuration. The bundled policy retains the shared release rules,

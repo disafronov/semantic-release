@@ -12,6 +12,8 @@
 !/package.json
 !/README.md
 !/fallback-runner.mjs
+!/detect-release-config.mjs
+!/validation-worker.mjs
 !/tests/
 !/tests/**
 !/.releaserc.cjs
