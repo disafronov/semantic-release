@@ -70,6 +70,8 @@ jobs:
             --validate --base-branch "${{ github.base_ref }}"
 
   release:
+    # The maintained workflow also skips pushes of semantic-release's own
+    # release commits; this abbreviated example omits that guard.
     if: github.event_name == 'push' || (github.ref_name == 'main' && github.event_name != 'pull_request')
     concurrency:
       group: semantic-release-${{ github.ref_name }}
@@ -132,7 +134,7 @@ save the diff as a workflow artifact.
 Validation deliberately skips `verifyConditions`, `publish`, `addChannel`,
 `success`, and `fail`: external publishing and credential checks are not
 part of the validation contract, and intentionally not publishing is not a
-failure. The maintained workflow does not pass release tokens or disable container networking.
+failure. The maintained validation job does not pass release tokens or disable container networking.
 The local Git remote and skipped publishing stages are not a network sandbox.
 A custom plugin's `prepare` can still execute arbitrary local code, so the
 workspace mount's write permissions are a separate isolation concern.
@@ -243,7 +245,7 @@ manual dispatch from `main`. Equivalent container invocation:
 docker run --rm \
   --user 1001 \
   --read-only \
-  --tmpfs /tmp:rw,nosuid,size=128m,mode=1777 \
+  --tmpfs /tmp:exec \
   -v "$GITHUB_WORKSPACE:/workspace" \
   -w /workspace \
   -e GITHUB_TOKEN \
