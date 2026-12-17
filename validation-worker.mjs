@@ -12,8 +12,10 @@ function pluginName(entry) {
 }
 
 async function main() {
-  const [repositoryUrl] = process.argv.slice(2);
+  const [repositoryUrl, ...workerArguments] = process.argv.slice(2);
   if (!repositoryUrl) throw new Error('Validation worker requires a local repository URL');
+  // Maintenance is passed explicitly by the wrapper, never through the environment.
+  const maintenance = workerArguments.includes('--maintenance');
 
   const core = await import(pathToFileURL(releaseRequire.resolve('@semantic-release/core')).href);
   const { SEMANTIC_RELEASE_DEFAULT_CONFIG } = await import('semantic-release/lib/definitions/constants.js');
@@ -33,6 +35,13 @@ async function main() {
     console.log('No local semantic-release configuration found, using default');
   } else {
     console.log('Using project semantic-release configuration: ' + detected.path);
+  }
+  if (maintenance) {
+    if (detected.kind !== 'fallback') {
+      throw new Error('--maintenance requires the bundled default release policy; local configuration "' +
+        detected.path + '" is not supported');
+    }
+    require('./maintenance-policy.cjs').applyMaintenance(fallback);
   }
 
   // Runtime overrides are authoritative. A project config cannot redirect

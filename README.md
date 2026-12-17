@@ -206,7 +206,9 @@ DCO `Signed-off-by` trailer based on the configured Git committer.
 
 `--maintenance` is an opt-in mode for a scheduled or manual run on `main`
 (for example, a weekly job). It is consumed by the wrapper and never passed to
-semantic-release.
+semantic-release. The mode is applied explicitly to the bundled policy; the
+`SEMANTIC_RELEASE_MAINTENANCE` environment variable is not read and cannot
+activate it.
 
 In maintenance mode, production dependency updates committed by Dependabot as
 `build(deps): ...` or `chore(deps): ...` trigger a patch release. Development

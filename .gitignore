@@ -5,6 +5,7 @@
 !/.dockerignore
 !/.gitignore
 !/fallback-config.cjs
+!/maintenance-policy.cjs
 !/Dockerfile
 !/LICENSE
 !/package-lock.json

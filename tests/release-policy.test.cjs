@@ -221,16 +221,19 @@ for (const { branch, message, footer, expected, heading } of [
 }
 
 /*
- * Maintenance mode is opt-in through SEMANTIC_RELEASE_MAINTENANCE, which the
- * wrapper sets for the bundled policy when --maintenance is passed. Exercise
- * the real CLI, commit analyzer and notes generator with that policy. The
- * wrapper's flag parsing, branch guard and local-config guard are covered by
- * the entrypoint and validation tests.
+ * Maintenance mode is opt-in through the wrapper's --maintenance switch,
+ * which applies maintenance-policy.cjs explicitly. Exercise the real CLI,
+ * commit analyzer and notes generator with that policy. The wrapper's flag
+ * parsing, branch guard and local-config guard are covered by the entrypoint
+ * and validation tests.
  */
-function maintenanceDryRun(t, { commits, tag }) {
+function policyDryRun(t, { branch = 'main', commits, tag, maintenance = false, externalMaintenance = false }) {
   const { cwd, remote } = fixture(t);
+  if (branch !== 'main') git(cwd, 'switch', '-c', branch);
   const localConfig = [
+    `const { applyMaintenance } = require(${JSON.stringify(path.join(root, 'maintenance-policy.cjs'))});`,
     `const policy = require(${JSON.stringify(path.join(root, 'fallback-config.cjs'))});`,
+    ...(maintenance ? ['applyMaintenance(policy);'] : []),
     `module.exports = { ...policy, repositoryUrl: ${JSON.stringify(pathToFileURL(remote).href)},`,
     "  plugins: policy.plugins.filter(([name]) => ['@semantic-release/commit-analyzer', '@semantic-release/release-notes-generator'].includes(name)) };",
   ].join('\n');
@@ -241,7 +244,7 @@ function maintenanceDryRun(t, { commits, tag }) {
     git(cwd, 'commit', '-m', message, ...(footer ? ['-m', footer] : []));
   }
   if (tag) git(cwd, 'tag', tag);
-  git(cwd, 'push', 'origin', 'main');
+  git(cwd, 'push', 'origin', branch);
   if (tag) git(cwd, 'push', 'origin', tag);
   const result = spawnSync(process.execPath, [
     path.join(root, 'node_modules', 'semantic-release', 'bin', 'semantic-release.js'),
@@ -251,9 +254,9 @@ function maintenanceDryRun(t, { commits, tag }) {
     encoding: 'utf8',
     env: {
       ...env,
-      SEMANTIC_RELEASE_MAINTENANCE: 'true',
+      ...(externalMaintenance ? { SEMANTIC_RELEASE_MAINTENANCE: 'true' } : {}),
       CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push',
-      GITHUB_REF: 'refs/heads/main', GITHUB_SHA: git(cwd, 'rev-parse', 'HEAD'),
+      GITHUB_REF: `refs/heads/${branch}`, GITHUB_SHA: git(cwd, 'rev-parse', 'HEAD'),
     },
   });
   return { result, output: result.stdout + result.stderr };
@@ -291,7 +294,7 @@ for (const { title, commits, tag, expected, heading, hidden } of [
   },
 ]) {
   test(`maintenance dry-run: ${title}`, (t) => {
-    const { result, output } = maintenanceDryRun(t, { commits, tag });
+    const { result, output } = policyDryRun(t, { commits, tag, maintenance: true });
     assert.equal(result.status, 0, output);
     if (expected) {
       assert.ok(output.includes(`Release ${expected} would be published`), output);
@@ -307,6 +310,27 @@ for (const { title, commits, tag, expected, heading, hidden } of [
     }
   });
 }
+
+// The environment variable is not an activation mechanism: only the wrapper's
+// explicit --maintenance switch applies maintenance-policy.cjs.
+test('external maintenance variable does not change a project configuration that composes the bundled policy', (t) => {
+  const { result, output } = policyDryRun(t, {
+    commits: [{ message: 'build(deps): bump runtime image' }],
+    externalMaintenance: true,
+  });
+  assert.equal(result.status, 0, output);
+  assert.ok(output.includes('There are no relevant changes, so no new version is released.'), output);
+});
+
+test('explicit maintenance activation still releases a production dependency patch on main', (t) => {
+  const { result, output } = policyDryRun(t, {
+    commits: [{ message: 'chore(deps): bump runtime library' }],
+    maintenance: true,
+  });
+  assert.equal(result.status, 0, output);
+  assert.ok(output.includes('Release 1.2.4 would be published'), output);
+  assert.ok(output.includes('Dependency Updates'), output);
+});
 
 /*
  * Integration tests for the actual fallback path with an installed CLI.

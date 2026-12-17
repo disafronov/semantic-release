@@ -35,11 +35,10 @@ function fixture(t, files = {}) {
   writeFileSync(path.join(bin, 'semantic-release'), `#!${process.execPath}
 const fs = require('node:fs');
 const candidate = '.releaserc';
-const generatedFallback = fs.existsSync(candidate) &&
-  fs.statSync(candidate).isFile() &&
-  JSON.parse(fs.readFileSync(candidate, 'utf8')).plugins?.length > 0;
+const config = fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+  ? JSON.parse(fs.readFileSync(candidate, 'utf8')) : null;
 fs.writeFileSync(process.env.CAPTURE, JSON.stringify({
-  runner: 'semantic-release', fallback: generatedFallback,
+  runner: 'semantic-release', fallback: Boolean(config?.plugins?.length), config,
   args: process.argv.slice(2), nodePath: process.env.NODE_PATH,
 }));
 process.exit(Number(process.env.RELEASE_STATUS || 0));
@@ -65,6 +64,18 @@ function assertInvocation(result, args, fallback) {
   assert.equal(result.stdout, fallback ? `${message}\n` : '');
   assert.equal(result.stderr, '');
   assert.equal(result.invocation.nodePath, '/opt/semantic-release/node_modules');
+  return result.invocation;
+}
+
+// Inspect the policy actually handed to the upstream CLI, not only the args.
+function hasMaintenancePolicy(config) {
+  if (!config) return false;
+  const analyzer = config.plugins?.find(([name]) => name === '@semantic-release/commit-analyzer')?.[1];
+  const notes = config.plugins?.find(([name]) => name === '@semantic-release/release-notes-generator')?.[1];
+  return Boolean(
+    analyzer?.releaseRules?.some((rule) => rule.scope === 'deps') ||
+    notes?.presetConfig?.types?.some((type) => type.section === 'Dependency Updates')
+  );
 }
 
 // The expected list comes from the installed upstream loader: dependency updates
@@ -183,13 +194,33 @@ test('double dash prevents validator dispatch and preserves all upstream argumen
 
 test('maintenance mode is consumed by the wrapper and remaining arguments are forwarded', (t) => {
   const f = fixture(t);
-  assertInvocation(f.run(['--maintenance', '--dry-run'], { GITHUB_REF: 'refs/heads/main' }), ['--dry-run'], true);
+  const invocation = assertInvocation(f.run(['--maintenance', '--dry-run'], { GITHUB_REF: 'refs/heads/main' }), ['--dry-run'], true);
+  assert.equal(hasMaintenancePolicy(invocation.config), true);
 });
 
 test('maintenance after -- is forwarded to semantic-release unchanged', (t) => {
   const f = fixture(t);
   const args = ['--dry-run', '--', '--maintenance'];
-  assertInvocation(f.run(args, { GITHUB_REF: 'refs/heads/main' }), args, true);
+  const invocation = assertInvocation(f.run(args, { GITHUB_REF: 'refs/heads/main' }), args, true);
+  assert.equal(hasMaintenancePolicy(invocation.config), false);
+});
+
+test('external maintenance variable does not enable the policy on main', (t) => {
+  const f = fixture(t);
+  const invocation = assertInvocation(f.run([], { GITHUB_REF: 'refs/heads/main', SEMANTIC_RELEASE_MAINTENANCE: 'true' }), [], true);
+  assert.equal(hasMaintenancePolicy(invocation.config), false);
+});
+
+test('external maintenance variable does not enable the policy on rc', (t) => {
+  const f = fixture(t);
+  const invocation = assertInvocation(f.run([], { GITHUB_REF: 'refs/heads/rc', SEMANTIC_RELEASE_MAINTENANCE: 'true' }), [], true);
+  assert.equal(hasMaintenancePolicy(invocation.config), false);
+});
+
+test('external maintenance variable does not inject policy into a local configuration', (t) => {
+  const f = fixture(t, { '.releaserc.cjs': 'module.exports = { plugins: [] };\n' });
+  const invocation = assertInvocation(f.run([], { GITHUB_REF: 'refs/heads/main', SEMANTIC_RELEASE_MAINTENANCE: 'true' }), [], false);
+  assert.equal(invocation.config, null);
 });
 
 test('maintenance rejects non-main branches before invoking semantic-release', (t) => {

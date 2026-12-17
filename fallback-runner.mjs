@@ -156,13 +156,15 @@ function runUpstreamCli(args, cwd, env) {
 // The upstream CLI knows how to parse its own options. When the project has
 // no config, expose our policy through cosmiconfig rather than --extends:
 // semantic-release 26's built-in plugins otherwise override the fallback.
-async function release(args, cwd) {
+async function release(args, cwd, maintenance) {
   const detected = detectReleaseConfig(cwd);
   const fallback = detected.kind === 'fallback';
   const temporary = join(cwd, '.releaserc');
   if (fallback) {
     console.log('No local semantic-release configuration found, using default');
-    writeFileSync(temporary, JSON.stringify(require('./fallback-config.cjs')));
+    const policy = require('./fallback-config.cjs');
+    if (maintenance) require('./maintenance-policy.cjs').applyMaintenance(policy);
+    writeFileSync(temporary, JSON.stringify(policy));
   }
   try {
     runUpstreamCli(args, cwd, process.env);
@@ -171,7 +173,7 @@ async function release(args, cwd) {
   }
 }
 
-async function validation(source, baseBranch, diffOutput) {
+async function validation(source, baseBranch, diffOutput, maintenance) {
   const target = diffOutput ?? process.env.SEMANTIC_RELEASE_DIFF_OUTPUT;
   const diffFile = target ? resolve(source, target) : null;
   if (diffFile) {
@@ -210,7 +212,8 @@ async function validation(source, baseBranch, diffOutput) {
 
     const beforeTags = new Set(git(checkout, 'tag', '--list').split('\n').filter(Boolean));
     const result = spawnSync(process.execPath,
-      [fileURLToPath(new URL('./validation-worker.mjs', import.meta.url)), remote],
+      [fileURLToPath(new URL('./validation-worker.mjs', import.meta.url)), remote,
+        ...(maintenance ? ['--maintenance'] : [])],
       { cwd: checkout, env, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) {
@@ -255,9 +258,6 @@ try {
       throw new Error('--maintenance requires the bundled default release policy; local configuration "' +
         detected.path + '" is not supported');
     }
-    // Set the switch before loading the policy: Node caches the module, and
-    // the release path later serializes this same instance.
-    process.env.SEMANTIC_RELEASE_MAINTENANCE = 'true';
     const branches = maintenanceBranches();
     const branch = validate ? baseBranch : currentBranch(cwd);
     if (!branches.includes(branch)) {
@@ -266,8 +266,8 @@ try {
         (branch ? ', not "' + branch + '"' : ''));
     }
   }
-  if (validate) await validation(cwd, baseBranch, diffOutput);
-  else await release(forwarded, cwd);
+  if (validate) await validation(cwd, baseBranch, diffOutput, maintenance);
+  else await release(forwarded, cwd, maintenance);
 } catch (error) {
   console.error(error);
   process.exitCode = error.exitCode ?? 1;
