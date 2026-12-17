@@ -2,6 +2,7 @@
 
 !/fallback-runner.mjs
 !/fallback-config.cjs
+!/maintenance-policy.cjs
 !/detect-release-config.mjs
 !/validation-worker.mjs
 !/package.json

@@ -34,7 +34,6 @@ async function main() {
   } else {
     console.log('Using project semantic-release configuration: ' + detected.path);
   }
-
   // Runtime overrides are authoritative. A project config cannot redirect
   // validation to an external Git remote or turn prepare into a dry run.
   const runtimeOptions = {

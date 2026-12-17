@@ -79,19 +79,21 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
   const baseline = git(cwd, 'rev-parse', 'HEAD');
   return {
     cwd,
-    run(base = 'main') {
+    run(base = 'main', extra = [], overrides = {}) {
       const result = spawnSync(process.execPath, [
         path.join(root, 'fallback-runner.mjs'), '--validate', '--base-branch', base,
+        ...extra,
         '--diff-output', 'validation-artifacts/release.diff'
       ], {
-        cwd, env: { ...env, PATH: fakeBin + ':' + path.join(root, 'node_modules', '.bin') + ':' + process.env.PATH },
+        cwd, env: { ...env, ...overrides, PATH: fakeBin + ':' + path.join(root, 'node_modules', '.bin') + ':' + process.env.PATH },
         encoding: 'utf8', timeout: 30000,
       });
       // Local commits and tags are expected. The real remote must be unchanged.
       assert.equal(git(cwd, 'ls-remote', 'origin', 'refs/heads/main'), originalMain);
       if (originalRc) assert.equal(git(cwd, 'ls-remote', 'origin', 'refs/heads/rc'), originalRc);
       assert.equal(git(cwd, 'ls-remote', '--tags', 'origin'), originalTags);
-      const artifact = readFileSync(path.join(cwd, 'validation-artifacts', 'release.diff'), 'utf8');
+      const artifactPath = path.join(cwd, 'validation-artifacts', 'release.diff');
+      const artifact = existsSync(artifactPath) ? readFileSync(artifactPath, 'utf8') : '';
       return {
         ...result, output: result.stdout + result.stderr,
         diff: artifact,
@@ -143,6 +145,22 @@ test('PR validation checks npm plugin without requiring npm or GitHub release to
   assert.match(result.diff, /package\.json/);
   assert.match(result.diff, /1\.2\.4/);
   assert.match(result.tags, /v1\.2\.4/);
+});
+
+test('maintenance validation is not activated by an external environment variable on main', (t) => {
+  const f = fixture(t, {}, 'build(deps): bump runtime dependency');
+  const result = f.run('main', [], { SEMANTIC_RELEASE_MAINTENANCE: 'true' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Created tags: none/);
+  assert.doesNotMatch(result.output, /Prepared version/);
+});
+
+test('maintenance validation is not activated by an external environment variable on rc', (t) => {
+  const f = fixture(t, {}, 'build(deps): bump runtime dependency', 'rc');
+  const result = f.run('rc', [], { SEMANTIC_RELEASE_MAINTENANCE: 'true' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Created tags: none/);
+  assert.doesNotMatch(result.output, /Prepared version/);
 });
 
 test('PR validation uses upstream prerelease computation on rc with actual tag history', (t) => {

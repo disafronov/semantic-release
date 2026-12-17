@@ -77,12 +77,21 @@ function releaseDiff(cwd, originalHead) {
 
 
 function ownArguments(argv) {
-  // Parse only validation-specific options; the upstream CLI owns the rest.
+  // Parse only wrapper-specific options; the upstream CLI owns the rest.
   // In particular, "--" and everything after it must be passed through.
   const separator = argv.indexOf('--');
   const beforeSeparator = separator < 0 ? argv : argv.slice(0, separator);
   const validate = beforeSeparator.includes('--validate');
-  if (!validate) return { validate: false, forwarded: argv };
+  const maintenance = beforeSeparator.includes('--maintenance');
+  if (validate && maintenance) {
+    throw new Error('--validate and --maintenance are independent modes and cannot be combined');
+  }
+  if (!validate) {
+    const separatorIndex = separator < 0 ? argv.length : separator;
+    const forwarded = argv.filter((arg, index) =>
+      !(arg === '--maintenance' && index < separatorIndex));
+    return { validate: false, maintenance, forwarded };
+  }
 
   let baseBranch;
   let diffOutput;
@@ -93,7 +102,7 @@ function ownArguments(argv) {
       forwarded.push(...argv.slice(i));
       break;
     }
-    if (arg === '--validate') continue;
+    if (arg === '--validate' || arg === '--maintenance') continue;
 
     const flag = ['--base-branch', '--diff-output'].find(name =>
       arg === name || arg.startsWith(name + '='));
@@ -114,7 +123,27 @@ function ownArguments(argv) {
   if (forwarded.length) {
     throw new Error('Validation accepts only --base-branch and --diff-output, not upstream CLI options');
   }
-  return { validate, baseBranch, diffOutput, forwarded };
+  return { validate, maintenance, baseBranch, diffOutput, forwarded };
+}
+
+// The maintenance policy is stable-branch-only. In a release run the branch
+// comes from GitHub Actions or the checked-out Git branch; validation already
+// knows its explicit base branch.
+function currentBranch(cwd) {
+  const ref = process.env.GITHUB_REF;
+  if (ref && ref.startsWith('refs/heads/')) return ref.slice('refs/heads/'.length);
+  const result = spawnSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd, encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+// Maintenance releases are allowed only on non-prerelease branches. The
+// branch policy is owned by the bundled configuration, so read it from there
+// instead of duplicating branch names in the wrapper.
+function maintenanceBranches() {
+  return (require('./fallback-config.cjs').branches ?? [])
+    .map((entry) => (typeof entry === 'string' ? { name: entry } : entry))
+    .filter((branch) => branch?.name && !branch.prerelease)
+    .map((branch) => branch.name);
 }
 
 function runUpstreamCli(args, cwd, env) {
@@ -130,13 +159,15 @@ function runUpstreamCli(args, cwd, env) {
 // The upstream CLI knows how to parse its own options. When the project has
 // no config, expose our policy through cosmiconfig rather than --extends:
 // semantic-release 26's built-in plugins otherwise override the fallback.
-async function release(args, cwd) {
+async function release(args, cwd, maintenance) {
   const detected = detectReleaseConfig(cwd);
   const fallback = detected.kind === 'fallback';
   const temporary = join(cwd, '.releaserc');
   if (fallback) {
     console.log('No local semantic-release configuration found, using default');
-    writeFileSync(temporary, JSON.stringify(require('./fallback-config.cjs')));
+    const policy = require('./fallback-config.cjs');
+    if (maintenance) require('./maintenance-policy.cjs').applyMaintenance(policy);
+    writeFileSync(temporary, JSON.stringify(policy));
   }
   try {
     runUpstreamCli(args, cwd, process.env);
@@ -221,9 +252,24 @@ async function validation(source, baseBranch, diffOutput) {
 }
 
 try {
-  const { validate, baseBranch, diffOutput, forwarded } = ownArguments(process.argv.slice(2));
-  if (validate) await validation(process.cwd(), baseBranch, diffOutput);
-  else await release(forwarded, process.cwd());
+  const { validate, maintenance, baseBranch, diffOutput, forwarded } = ownArguments(process.argv.slice(2));
+  const cwd = process.cwd();
+  if (maintenance) {
+    const detected = detectReleaseConfig(cwd);
+    if (detected.kind === 'project') {
+      throw new Error('--maintenance requires the bundled default release policy; local configuration "' +
+        detected.path + '" is not supported');
+    }
+    const branches = maintenanceBranches();
+    const branch = currentBranch(cwd);
+    if (!branches.includes(branch)) {
+      throw new Error('--maintenance is supported only on release branches (' +
+        (branches.join(', ') || 'none configured') + ')' +
+        (branch ? ', not "' + branch + '"' : ''));
+    }
+  }
+  if (validate) await validation(cwd, baseBranch, diffOutput);
+  else await release(forwarded, cwd, maintenance);
 } catch (error) {
   console.error(error);
   process.exitCode = error.exitCode ?? 1;
