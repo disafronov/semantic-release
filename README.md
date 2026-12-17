@@ -165,10 +165,12 @@ after the CLI exits, including on failure. This explicit configuration
 takes precedence over semantic-release 26's built-in npm plugin list.
 A project with a local release configuration uses the upstream CLI unchanged.
 The runner handles `--validate`, `--base-branch`, and `--diff-output`
-for validation, and rejects unrelated CLI overrides in that mode. In normal
-release mode, all arguments are forwarded verbatim to semantic-release,
-including arguments after `--`. The container starts Node directly; there is
-no shell entrypoint.
+for validation, and rejects unrelated CLI overrides in that mode.
+It also consumes the `--maintenance` switch (see
+[Maintenance releases](#maintenance-releases)); that switch is never forwarded
+to semantic-release. In normal release mode, all remaining arguments are
+forwarded verbatim to semantic-release, including arguments after `--`.
+The container starts Node directly; there is no shell entrypoint.
 
 The bundled policy is defined in [`fallback-config.cjs`](fallback-config.cjs).
 A local configuration replaces the automatic fallback. To change branches
@@ -199,6 +201,50 @@ reverts, and refactors. Non-releasing types are hidden in generated notes.
 When needed, the release commit has the form `chore(release): <version>` or
 `chore(prerelease): <version>` and includes a
 DCO `Signed-off-by` trailer based on the configured Git committer.
+
+### Maintenance releases
+
+`--maintenance` is an opt-in mode for a scheduled or manual run on `main`
+(for example, a weekly job). It is consumed by the wrapper and never passed to
+semantic-release.
+
+In maintenance mode, production dependency updates committed by Dependabot as
+`build(deps): ...` or `chore(deps): ...` trigger a patch release. Development
+dependency updates (`build(deps-dev): ...`, `chore(deps-dev): ...`), unscoped
+or unrelated `build`/`chore` commits, CI, tests, docs, style, and technical
+release commits do not trigger a release. Normal precedence is preserved: a
+breaking change is still major and a feature still minor. Only unreleased
+commits are analyzed, so a run with nothing eligible is a successful no-op,
+and a repeated run after publishing does not release again.
+
+Maintenance mode is restricted to `main`: the wrapper rejects it on `rc` or
+any other branch. It also requires the bundled default policy; when a local
+release configuration is present, the wrapper rejects the combination instead
+of silently overriding the project configuration. The generated notes add a
+`Dependency Updates` section for production dependency commits, while
+development-only updates stay hidden.
+
+Intended invocation for consuming templates (this repository configures no
+schedule itself):
+
+```bash
+docker run --rm \
+  --user 1001 \
+  --read-only \
+  --tmpfs /tmp:rw,nosuid,size=128m,mode=1777 \
+  -v "$GITHUB_WORKSPACE:/workspace" \
+  -w /workspace \
+  -e GITHUB_TOKEN \
+  -e CI=true \
+  ghcr.io/disafronov/semantic-release:<tag> \
+  --maintenance
+```
+
+Run it from a fresh `main` checkout in the same concurrency group as the
+normal `main` release (this repository's workflow uses
+`semantic-release-${{ github.ref_name }}`), so maintenance and push-triggered
+releases never overlap. The mode can also be exercised during PR validation
+with `--validate --maintenance --base-branch main`.
 
 ### Automatic package versioning
 

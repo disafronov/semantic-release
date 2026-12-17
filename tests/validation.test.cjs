@@ -79,9 +79,10 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
   const baseline = git(cwd, 'rev-parse', 'HEAD');
   return {
     cwd,
-    run(base = 'main') {
+    run(base = 'main', extra = []) {
       const result = spawnSync(process.execPath, [
         path.join(root, 'fallback-runner.mjs'), '--validate', '--base-branch', base,
+        ...extra,
         '--diff-output', 'validation-artifacts/release.diff'
       ], {
         cwd, env: { ...env, PATH: fakeBin + ':' + path.join(root, 'node_modules', '.bin') + ':' + process.env.PATH },
@@ -91,7 +92,8 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
       assert.equal(git(cwd, 'ls-remote', 'origin', 'refs/heads/main'), originalMain);
       if (originalRc) assert.equal(git(cwd, 'ls-remote', 'origin', 'refs/heads/rc'), originalRc);
       assert.equal(git(cwd, 'ls-remote', '--tags', 'origin'), originalTags);
-      const artifact = readFileSync(path.join(cwd, 'validation-artifacts', 'release.diff'), 'utf8');
+      const artifactPath = path.join(cwd, 'validation-artifacts', 'release.diff');
+      const artifact = existsSync(artifactPath) ? readFileSync(artifactPath, 'utf8') : '';
       return {
         ...result, output: result.stdout + result.stderr,
         diff: artifact,
@@ -143,6 +145,46 @@ test('PR validation checks npm plugin without requiring npm or GitHub release to
   assert.match(result.diff, /package\.json/);
   assert.match(result.diff, /1\.2\.4/);
   assert.match(result.tags, /v1\.2\.4/);
+});
+
+test('maintenance validation releases a patch for production dependency updates and prepares manifests', (t) => {
+  const f = fixture(t, {
+    'package.json': JSON.stringify({ name: 'fixture-npm', version: '1.2.3', private: true }),
+    'package-lock.json': JSON.stringify({
+      name: 'fixture-npm', version: '1.2.3', lockfileVersion: 3,
+      requires: true, packages: { '': { name: 'fixture-npm', version: '1.2.3' } },
+    }),
+  }, 'build(deps): bump runtime dependency');
+  const result = f.run('main', ['--maintenance']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Created tags: v1\.2\.4/);
+  assert.match(result.output, /Prepared version: 1\.2\.4/);
+  assert.match(result.diff, /package\.json/);
+  assert.match(result.diff, /1\.2\.4/);
+});
+
+test('maintenance validation ignores development-only dependency updates', (t) => {
+  const f = fixture(t, {}, 'build(deps-dev): bump test tooling');
+  const result = f.run('main', ['--maintenance']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Created tags: none/);
+  assert.doesNotMatch(result.output, /Prepared version/);
+  assert.match(result.diff, /No local changes were produced/);
+});
+
+test('maintenance validation preserves normal precedence for release-worthy commits', (t) => {
+  const f = fixture(t, {}, 'feat: new maintenance-era feature');
+  const result = f.run('main', ['--maintenance']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Created tags: v1\.3\.0/);
+});
+
+test('maintenance validation rejects the rc branch', (t) => {
+  const f = fixture(t, {}, 'build(deps): bump runtime dependency', 'rc');
+  const result = f.run('rc', ['--maintenance']);
+  assert.notEqual(result.status, 0, result.output);
+  assert.match(result.output, /--maintenance is supported only on the main branch/);
+  assert.doesNotMatch(result.output, /Validation passed/);
 });
 
 test('PR validation uses upstream prerelease computation on rc with actual tag history', (t) => {

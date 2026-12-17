@@ -175,6 +175,7 @@ for (const { branch, message, footer, expected, heading } of [
   { branch: 'main', message: 'refactor: simplify API', expected: '1.2.4', heading: 'Code Refactoring' },
   { branch: 'main', message: 'feat: add capability', expected: '1.3.0', heading: 'Features' },
   { branch: 'main', message: 'build(deps): bump package', expected: null },
+  { branch: 'main', message: 'chore(deps): bump package', expected: null },
   { branch: 'rc', message: 'feat!: change API', footer: 'BREAKING CHANGE: remove old API', expected: '2.0.0-rc.1', heading: 'BREAKING CHANGES' },
 ]) {
   test(`real semantic-release dry-run on ${branch} for ${message}`, (t) => {
@@ -215,6 +216,94 @@ for (const { branch, message, footer, expected, heading } of [
       assert.equal(git(cwd, 'ls-remote', '--tags', 'origin', `refs/tags/v${expected}`), '');
     } else {
       assert.ok(output.includes('There are no relevant changes, so no new version is released.'), output);
+    }
+  });
+}
+
+/*
+ * Maintenance mode is opt-in through SEMANTIC_RELEASE_MAINTENANCE, which the
+ * wrapper sets for the bundled policy when --maintenance is passed. Exercise
+ * the real CLI, commit analyzer and notes generator with that policy. The
+ * wrapper's flag parsing, branch guard and local-config guard are covered by
+ * the entrypoint and validation tests.
+ */
+function maintenanceDryRun(t, { commits, tag }) {
+  const { cwd, remote } = fixture(t);
+  const localConfig = [
+    `const policy = require(${JSON.stringify(path.join(root, 'fallback-config.cjs'))});`,
+    `module.exports = { ...policy, repositoryUrl: ${JSON.stringify(pathToFileURL(remote).href)},`,
+    "  plugins: policy.plugins.filter(([name]) => ['@semantic-release/commit-analyzer', '@semantic-release/release-notes-generator'].includes(name)) };",
+  ].join('\n');
+  writeFileSync(path.join(cwd, '.releaserc.cjs'), localConfig);
+  for (const [index, { message, footer }] of commits.entries()) {
+    writeFileSync(path.join(cwd, 'README.md'), `updated fixture ${index}\n`);
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-m', message, ...(footer ? ['-m', footer] : []));
+  }
+  if (tag) git(cwd, 'tag', tag);
+  git(cwd, 'push', 'origin', 'main');
+  if (tag) git(cwd, 'push', 'origin', tag);
+  const result = spawnSync(process.execPath, [
+    path.join(root, 'node_modules', 'semantic-release', 'bin', 'semantic-release.js'),
+    '--dry-run', '--no-ci',
+  ], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...env,
+      SEMANTIC_RELEASE_MAINTENANCE: 'true',
+      CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/heads/main', GITHUB_SHA: git(cwd, 'rev-parse', 'HEAD'),
+    },
+  });
+  return { result, output: result.stdout + result.stderr };
+}
+
+for (const { title, commits, tag, expected, heading, hidden } of [
+  { title: 'build(deps) production update', commits: [{ message: 'build(deps): bump runtime image' }], expected: '1.2.4', heading: 'Dependency Updates' },
+  { title: 'chore(deps) production update', commits: [{ message: 'chore(deps): bump runtime library' }], expected: '1.2.4', heading: 'Dependency Updates' },
+  { title: 'build(deps-dev) development update', commits: [{ message: 'build(deps-dev): bump test tooling' }] },
+  { title: 'chore(deps-dev) development update', commits: [{ message: 'chore(deps-dev): bump test tooling' }] },
+  { title: 'unrelated build scope', commits: [{ message: 'build(python): regenerate lockfile' }] },
+  { title: 'unscoped chore', commits: [{ message: 'chore: repository housekeeping' }] },
+  { title: 'CI and tests', commits: [{ message: 'ci: pipeline' }, { message: 'test: coverage' }] },
+  {
+    title: 'mixed production and development updates',
+    commits: [{ message: 'build(deps): bump runtime image' }, { message: 'chore(deps-dev): bump test tooling' }],
+    expected: '1.2.4', heading: 'Dependency Updates', hidden: 'bump test tooling',
+  },
+  {
+    title: 'only technical commits',
+    commits: [{ message: 'build(deps-dev): bump test tooling' }, { message: 'ci: pipeline' }, { message: 'chore: housekeeping' }],
+  },
+  { title: 'no commits after the last release', commits: [] },
+  { title: 'already released dependency update', commits: [{ message: 'build(deps): bump runtime image' }], tag: 'v1.2.4' },
+  { title: 'ordinary fix', commits: [{ message: 'fix: correct behavior' }], expected: '1.2.4', heading: 'Bug Fixes' },
+  {
+    title: 'ordinary feature wins over dependency patch',
+    commits: [{ message: 'build(deps): bump runtime image' }, { message: 'feat: add capability' }],
+    expected: '1.3.0', heading: 'Features',
+  },
+  {
+    title: 'breaking change wins over dependency patch',
+    commits: [{ message: 'build(deps): bump runtime image' }, { message: 'feat!: change API', footer: 'BREAKING CHANGE: remove old API' }],
+    expected: '2.0.0', heading: 'BREAKING CHANGES',
+  },
+]) {
+  test(`maintenance dry-run: ${title}`, (t) => {
+    const { result, output } = maintenanceDryRun(t, { commits, tag });
+    assert.equal(result.status, 0, output);
+    if (expected) {
+      assert.ok(output.includes(`Release ${expected} would be published`), output);
+      assert.ok(output.includes(heading), output);
+    } else {
+      assert.ok(output.includes('There are no relevant changes, so no new version is released.'), output);
+    }
+    if (hidden) {
+      // Commit subjects also appear in analyzer logs; inspect only the notes.
+      const marker = 'Release note for version';
+      const notes = output.includes(marker) ? output.slice(output.indexOf(marker)) : '';
+      assert.ok(!notes.includes(hidden), output);
     }
   });
 }

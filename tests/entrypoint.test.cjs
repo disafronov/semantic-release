@@ -181,6 +181,41 @@ test('double dash prevents validator dispatch and preserves all upstream argumen
   assertInvocation(f.run(args), args, true);
 });
 
+test('maintenance mode is consumed by the wrapper and remaining arguments are forwarded', (t) => {
+  const f = fixture(t);
+  assertInvocation(f.run(['--maintenance', '--dry-run'], { GITHUB_REF: 'refs/heads/main' }), ['--dry-run'], true);
+});
+
+test('maintenance after -- is forwarded to semantic-release unchanged', (t) => {
+  const f = fixture(t);
+  const args = ['--dry-run', '--', '--maintenance'];
+  assertInvocation(f.run(args, { GITHUB_REF: 'refs/heads/main' }), args, true);
+});
+
+test('maintenance rejects non-main branches before invoking semantic-release', (t) => {
+  const f = fixture(t);
+  const result = f.run(['--maintenance'], { GITHUB_REF: 'refs/heads/rc' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--maintenance is supported only on the main branch/);
+  assert.equal(result.invocation, undefined);
+});
+
+test('maintenance rejects local release configuration instead of overriding it', (t) => {
+  const f = fixture(t, { '.releaserc.cjs': 'module.exports = { plugins: [] };\n' });
+  const result = f.run(['--maintenance'], { GITHUB_REF: 'refs/heads/main' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--maintenance requires the bundled default release policy/);
+  assert.equal(result.invocation, undefined);
+});
+
+test('maintenance validation rejects the rc base branch before running validation', (t) => {
+  const f = fixture(t);
+  const result = f.run(['--validate', '--maintenance', '--base-branch', 'rc']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--maintenance is supported only on the main branch/);
+  assert.equal(result.invocation, undefined);
+});
+
 test('validation rejects incomplete local arguments before release invocation', (t) => {
   const f = fixture(t);
   for (const args of [
