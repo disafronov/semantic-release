@@ -131,6 +131,21 @@ fallback policy as normal release, preserving inline plugins and shareable
 Git diff, including committed changes. Set `SEMANTIC_RELEASE_DIFF_OUTPUT` to
 save the diff as a workflow artifact.
 
+PR validation validates the checked-out snapshot, not the latest target
+branch state. `actions/checkout` checks out GitHub's synthetic pull request
+merge commit, whose first parent is the target branch tip at the time the merge
+ref was generated. If `origin/main` or `origin/rc` has advanced since then (for
+example after a rebase), the runner uses that first parent as the snapshot base
+only after verifying that it still belongs to the target branch history. The
+target branch inside the temporary local remote remains the checked-out
+snapshot, and ordinary checkouts keep using the current remote-tracking tip. If
+the first parent is no longer reachable from the target branch, validation fails
+with a diagnostic instead of validating unrelated history. The base is derived
+from Git topology; GitHub event metadata is not used because the container
+receives only the workspace. Tags and notes are copied as fetched, so moving
+them between checkout and validation is a known limitation; run validation from
+the pull request merge ref with a full fetch.
+
 Validation deliberately skips `verifyConditions`, `publish`, `addChannel`,
 `success`, and `fail`: external publishing and credential checks are not
 part of the validation contract, and intentionally not publishing is not a
