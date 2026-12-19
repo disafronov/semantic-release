@@ -73,13 +73,42 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
   // containing the target branch and the proposed changes.
   git(cwd, 'switch', '-c', 'pr-merge', 'origin/' + baseBranch);
   git(cwd, 'merge', '--no-ff', 'topic', '-m', 'Merge pull request #123');
-  const originalMain = git(cwd, 'ls-remote', 'origin', 'refs/heads/main');
-  const originalRc = baseBranch === 'rc' ? git(cwd, 'ls-remote', 'origin', 'refs/heads/rc') : '';
-  const originalTags = git(cwd, 'ls-remote', '--tags', 'origin');
   const baseline = git(cwd, 'rev-parse', 'HEAD');
   return {
     cwd,
+    // Move the target branch on the real remote after the synthetic merge
+    // checkout was created. The new tip is built on the old base, which is the
+    // topology produced when already-fetched commits are rebased.
+    advanceBase() {
+      git(cwd, 'switch', '-c', 'advanced-base', 'origin/' + baseBranch);
+      writeFileSync(path.join(cwd, 'ADVANCED.md'), 'advanced target branch\n');
+      git(cwd, 'add', '.');
+      git(cwd, 'commit', '-m', 'chore: advance target branch');
+      git(cwd, 'push', 'origin', 'advanced-base:' + baseBranch);
+      git(cwd, 'fetch', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+      git(cwd, 'switch', 'pr-merge');
+    },
+    // Replace the target branch with an unrelated orphan history, so the
+    // synthetic merge's first parent no longer belongs to that branch.
+    rewriteBase() {
+      git(cwd, 'switch', '--orphan', 'rewritten-base');
+      git(cwd, 'rm', '-rf', '--ignore-unmatch', '.');
+      writeFileSync(path.join(cwd, 'REWRITTEN.md'), 'unrelated history\n');
+      git(cwd, 'add', '-A');
+      git(cwd, 'commit', '-m', 'chore: unrelated target branch');
+      git(cwd, 'push', '--force', 'origin', 'rewritten-base:' + baseBranch);
+      git(cwd, 'fetch', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+      git(cwd, 'switch', 'pr-merge');
+    },
+    checkout(ref) {
+      git(cwd, 'switch', ref);
+    },
     run(base = 'main', extra = [], overrides = {}) {
+      // Capture the real remote right before the run: the fixture itself may
+      // have advanced it, but validation must never mutate it.
+      const originalMain = git(cwd, 'ls-remote', 'origin', 'refs/heads/main');
+      const originalRc = git(cwd, 'ls-remote', 'origin', 'refs/heads/rc');
+      const originalTags = git(cwd, 'ls-remote', '--tags', 'origin');
       const result = spawnSync(process.execPath, [
         path.join(root, 'fallback-runner.mjs'), '--validate', '--base-branch', base,
         ...extra,
@@ -125,6 +154,57 @@ test('PR validation actually checks Python/uv plugins and analyzes a patch commi
   assert.equal(result.head, result.baseline); // Validation runs in an isolated checkout.
   assert.match(result.tags, /v1\.2\.4/);
   assert.doesNotMatch(result.output, /configured to only publish from|triggered by a pull request/);
+});
+
+test('PR validation keeps a coherent base when main advances to a rebased commit', (t) => {
+  const f = fixture(t, {}, 'fix: coherent snapshot');
+  f.advanceBase();
+  const result = f.run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Validation snapshot .* uses base .*; origin\/main has advanced to/);
+  assert.match(result.output, /Validation passed/);
+  assert.match(result.tags, /v1\.2\.4/);
+});
+
+test('PR validation keeps a coherent base when rc advances to a rebased commit', (t) => {
+  const f = fixture(t, {}, 'feat: coherent prerelease snapshot', 'rc');
+  f.advanceBase();
+  const result = f.run('rc');
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /origin\/rc has advanced to/);
+  assert.match(result.output, /Validation passed/);
+  assert.match(result.tags, /v1\.3\.0-rc\.1/);
+});
+
+test('ordinary checkout validates against the current target branch tip', (t) => {
+  const f = fixture(t, {}, 'fix: ordinary checkout');
+  f.checkout('topic');
+  const result = f.run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Validation base is current origin\/main \(/);
+  assert.match(result.output, /Validation passed/);
+  assert.match(result.tags, /v1\.2\.4/);
+});
+
+test('validation rejects a stale non-merge checkout instead of guessing a base', (t) => {
+  const f = fixture(t);
+  f.advanceBase();
+  f.checkout('topic');
+  const result = f.run();
+  assert.notEqual(result.status, 0, result.output);
+  assert.match(result.output, /Cannot validate snapshot/);
+  assert.match(result.output, /not a two-parent pull request merge commit/);
+  assert.doesNotMatch(result.output, /Validation passed/);
+});
+
+test('validation reports an actionable diagnostic when the snapshot base is unproven', (t) => {
+  const f = fixture(t);
+  f.rewriteBase();
+  const result = f.run();
+  assert.notEqual(result.status, 0, result.output);
+  assert.match(result.output, /Cannot validate snapshot/);
+  assert.match(result.output, /is not part of origin\/main history/);
+  assert.doesNotMatch(result.output, /Validation passed/);
 });
 
 test('PR validation checks npm plugin without requiring npm or GitHub release tokens', (t) => {
