@@ -80,17 +80,25 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
     // checkout was created. The new tip is built on the old base, which is the
     // topology produced when already-fetched commits are rebased.
     advanceBase() {
+      const snapshot = git(cwd, 'rev-parse', 'pr-merge');
+      const oldBase = git(cwd, 'rev-parse', 'origin/' + baseBranch);
       git(cwd, 'switch', '-c', 'advanced-base', 'origin/' + baseBranch);
       writeFileSync(path.join(cwd, 'ADVANCED.md'), 'advanced target branch\n');
       git(cwd, 'add', '.');
       git(cwd, 'commit', '-m', 'chore: advance target branch');
       git(cwd, 'push', 'origin', 'advanced-base:' + baseBranch);
       git(cwd, 'fetch', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+      const advanced = git(cwd, 'rev-parse', 'origin/' + baseBranch);
+      // The regression only exists in this topology: the advanced target tip
+      // is not an ancestor of the snapshot, but the snapshot base still is.
+      assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', oldBase, advanced], { cwd }).status, 0);
+      assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', advanced, snapshot], { cwd }).status, 1);
       git(cwd, 'switch', 'pr-merge');
     },
     // Replace the target branch with an unrelated orphan history, so the
     // synthetic merge's first parent no longer belongs to that branch.
     rewriteBase() {
+      const oldBase = git(cwd, 'rev-parse', 'origin/' + baseBranch);
       git(cwd, 'switch', '--orphan', 'rewritten-base');
       git(cwd, 'rm', '-rf', '--ignore-unmatch', '.');
       writeFileSync(path.join(cwd, 'REWRITTEN.md'), 'unrelated history\n');
@@ -98,6 +106,10 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
       git(cwd, 'commit', '-m', 'chore: unrelated target branch');
       git(cwd, 'push', '--force', 'origin', 'rewritten-base:' + baseBranch);
       git(cwd, 'fetch', 'origin', '+refs/heads/*:refs/remotes/origin/*');
+      const rewritten = git(cwd, 'rev-parse', 'origin/' + baseBranch);
+      // Provenance is genuinely unprovable: the old base is not in the new
+      // target branch history any more.
+      assert.equal(spawnSync('git', ['merge-base', '--is-ancestor', oldBase, rewritten], { cwd }).status, 1);
       git(cwd, 'switch', 'pr-merge');
     },
     checkout(ref) {
