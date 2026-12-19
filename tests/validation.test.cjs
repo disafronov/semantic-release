@@ -73,6 +73,9 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
   // containing the target branch and the proposed changes.
   git(cwd, 'switch', '-c', 'pr-merge', 'origin/' + baseBranch);
   git(cwd, 'merge', '--no-ff', 'topic', '-m', 'Merge pull request #123');
+  // actions/checkout with fetch-depth: 0 records the selected merge commit as
+  // refs/remotes/pull/<number>/merge. This immutable ref is the snapshot context.
+  git(cwd, 'update-ref', 'refs/remotes/pull/123/merge', 'pr-merge');
   const baseline = git(cwd, 'rev-parse', 'HEAD');
   return {
     cwd,
@@ -114,6 +117,11 @@ function fixture(t, files = {}, message = 'fix: validate release policy', baseBr
     },
     checkout(ref) {
       git(cwd, 'switch', ref);
+    },
+    // Emulate a checkout that did not fetch the pull request merge ref, such as
+    // an ordinary branch checkout or a workflow without fetch-depth: 0.
+    dropPullContext() {
+      git(cwd, 'update-ref', '-d', 'refs/remotes/pull/123/merge');
     },
     run(base = 'main', extra = [], overrides = {}) {
       // Capture the real remote right before the run: the fixture itself may
@@ -173,7 +181,7 @@ test('PR validation keeps a coherent base when main advances to a rebased commit
   f.advanceBase();
   const result = f.run();
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /Validation snapshot .* uses base .*; origin\/main has advanced to/);
+  assert.match(result.output, /Validation snapshot .* uses captured base .*; origin\/main is now/);
   assert.match(result.output, /Validation passed/);
   assert.match(result.tags, /v1\.2\.4/);
 });
@@ -183,9 +191,19 @@ test('PR validation keeps a coherent base when rc advances to a rebased commit',
   f.advanceBase();
   const result = f.run('rc');
   assert.equal(result.status, 0, result.output);
-  assert.match(result.output, /origin\/rc has advanced to/);
+  assert.match(result.output, /uses captured base .*; origin\/rc is now/);
   assert.match(result.output, /Validation passed/);
   assert.match(result.tags, /v1\.3\.0-rc\.1/);
+});
+
+test('PR validation keeps a coherent base when main is rewritten after snapshot capture', (t) => {
+  const f = fixture(t, {}, 'fix: rewritten target snapshot');
+  f.rewriteBase();
+  const result = f.run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /Validation snapshot .* uses captured base .*; origin\/main is now/);
+  assert.match(result.output, /Validation passed/);
+  assert.match(result.tags, /v1\.2\.4/);
 });
 
 test('ordinary checkout validates against the current target branch tip', (t) => {
@@ -205,17 +223,20 @@ test('validation rejects a stale non-merge checkout instead of guessing a base',
   const result = f.run();
   assert.notEqual(result.status, 0, result.output);
   assert.match(result.output, /Cannot validate snapshot/);
-  assert.match(result.output, /not a two-parent pull request merge commit/);
+  assert.match(result.output, /not identified by a fetched pull request merge ref/);
+  assert.match(result.output, /origin\/main .* is not an ancestor of HEAD/);
   assert.doesNotMatch(result.output, /Validation passed/);
 });
 
-test('validation reports an actionable diagnostic when the snapshot base is unproven', (t) => {
+test('validation does not treat a stale two-parent merge as a pull request snapshot', (t) => {
   const f = fixture(t);
-  f.rewriteBase();
+  f.advanceBase();
+  f.dropPullContext();
   const result = f.run();
   assert.notEqual(result.status, 0, result.output);
   assert.match(result.output, /Cannot validate snapshot/);
-  assert.match(result.output, /is not part of origin\/main history/);
+  assert.match(result.output, /two-parent merge, but no fetched pull request merge ref/);
+  assert.match(result.output, /origin\/main .* is not an ancestor of HEAD/);
   assert.doesNotMatch(result.output, /Validation passed/);
 });
 
