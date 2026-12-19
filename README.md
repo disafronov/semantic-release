@@ -142,9 +142,9 @@ snapshot, and ordinary checkouts keep using the current remote-tracking tip. If
 the first parent is no longer reachable from the target branch, validation fails
 with a diagnostic instead of validating unrelated history. The base is derived
 from Git topology; GitHub event metadata is not used because the container
-receives only the workspace. Tags and notes are copied as fetched, so moving
-them between checkout and validation is a known limitation; run validation from
-the pull request merge ref with a full fetch.
+receives only the workspace. Tags, notes, and non-target branch refs are copied
+as fetched, so changes to them between checkout and validation are a known
+limitation; run validation from the pull request merge ref with a full fetch.
 
 Validation deliberately skips `verifyConditions`, `publish`, `addChannel`,
 `success`, and `fail`: external publishing and credential checks are not
