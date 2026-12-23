@@ -1,6 +1,6 @@
 {
   "name": "semantic-release",
-  "version": "6.1.5",
+  "version": "6.2.0-rc.1",
   "description": "Docker image for semantic-release with GitHub Actions",
   "scripts": {
     "test": "node --test",
