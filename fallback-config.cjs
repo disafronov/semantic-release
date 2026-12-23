@@ -4,6 +4,7 @@ const { execFileSync } = require("node:child_process");
 // Only opt in when both the manifest and its lockfile are present.
 const hasUv = fs.existsSync("pyproject.toml") && fs.existsSync("uv.lock");
 const hasNpm = fs.existsSync("package.json") && fs.existsSync("package-lock.json");
+const hasDebian = fs.existsSync("debian/control") && fs.existsSync("debian/rules");
 const assets = [];
 const versionPlugins = [];
 if (hasUv) {
@@ -15,6 +16,11 @@ if (hasUv) {
 if (hasNpm) {
   versionPlugins.push(["@semantic-release/npm", { npmPublish: false }]);
   assets.push("package.json", "package-lock.json");
+}
+
+if (hasDebian) {
+  versionPlugins.push([require.resolve("./debian-changelog.cjs"), {}]);
+  assets.push("debian/changelog");
 }
 
 const committer = assets.length ? execFileSync("git", ["var", "GIT_COMMITTER_IDENT"], {
