@@ -56,8 +56,7 @@ version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = []
 EOF
-docker run --rm --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:exec \
-    -v "$PWD:/workspace" -w /workspace --entrypoint uv "$IMAGE" lock --offline
+uv lock --offline
 validate main 1.1.0
 python3 - <<'PY'
 import tomllib
@@ -66,8 +65,7 @@ with open('pyproject.toml', 'rb') as f:
 with open('uv.lock', 'rb') as f:
     assert next(p for p in tomllib.load(f)['package'] if p['name'] == 'fixture')['version'] == '1.1.0'
 PY
-docker run --rm --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:exec \
-    -v "$PWD:/workspace" -w /workspace --entrypoint uv "$IMAGE" lock --check --offline
+uv lock --check --offline
 
 debian_fixture() {
     mkdir debian

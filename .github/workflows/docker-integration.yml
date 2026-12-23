@@ -46,5 +46,12 @@ jobs:
           done
           echo "Timed out waiting for $image" >&2
           exit 1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.14.0'
+          enable-cache: false
       - name: Test published image
         run: bash tests/integration/release-validation.sh
